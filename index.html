@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales Dashboard (DEMO)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+  .demo-banner { background: #fff3cd; border-bottom: 2px solid #e0c36a; padding: 10px 16px;
+                 font-weight: bold; text-align: center; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { margin: 0 0 4px; }
+  .sub { color: #64748b; margin-top: 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 18px 0; }
+  .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 13px;
+                   font-weight: bold; color: #475569; }
+  .filters select, .filters input { padding: 9px 12px; border: 1px solid #cbd5e1;
+                   border-radius: 8px; font-size: 14px; background: #fff; }
+  .filters button { background: #0f766e; color: #fff; border: none; border-radius: 8px;
+                    padding: 10px 16px; cursor: pointer; font-weight: bold; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+          gap: 14px; margin-bottom: 18px; }
+  .kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px 18px; }
+  .kpi .label { color: #64748b; font-size: 13px; font-weight: bold; text-transform: uppercase;
+                letter-spacing: .04em; }
+  .kpi .value { font-size: 28px; font-weight: bold; color: #0f766e; margin-top: 4px; }
+  .kpi .hint { color: #94a3b8; font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+          gap: 14px; margin-bottom: 18px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px 18px; }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  canvas { width: 100%; height: 240px; display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+  th { background: #f0fdfa; }
+  .num { text-align: right; }
+  .table-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="demo-banner">DEMO — sample sales data generated for this portfolio demo. Not a real business.</div>
+
+<div class="wrap">
+  <h1>Sales Dashboard</h1>
+  <p class="sub">Bright Smile Dental (demo) — revenue, orders and top services at a glance.</p>
+
+  <div class="filters">
+    <label>Month
+      <select id="monthFilter"><option value="">All months</option></select>
+    </label>
+    <label>Category
+      <select id="categoryFilter"><option value="">All categories</option></select>
+    </label>
+    <label>Search service/customer
+      <input id="searchInput" type="search" placeholder="e.g. cleaning">
+    </label>
+    <button id="exportBtn" type="button">Export CSV</button>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="label">Revenue</div><div class="value" id="kpiRevenue">$0</div><div class="hint">filtered total</div></div>
+    <div class="kpi"><div class="label">Orders</div><div class="value" id="kpiOrders">0</div><div class="hint">filtered rows</div></div>
+    <div class="kpi"><div class="label">Avg. order value</div><div class="value" id="kpiAvg">$0</div><div class="hint">revenue ÷ orders</div></div>
+    <div class="kpi"><div class="label">Top service</div><div class="value" id="kpiTop" style="font-size:20px;padding-top:6px;">—</div><div class="hint">by revenue</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card"><h2>Revenue by month</h2><canvas id="monthChart" width="640" height="300"></canvas></div>
+    <div class="card"><h2>Revenue by category</h2><canvas id="categoryChart" width="640" height="300"></canvas></div>
+  </div>
+
+  <div class="card">
+    <h2>Orders <span id="rowCount" style="color:#94a3b8;font-weight:normal;"></span></h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Date</th><th>Customer</th><th>Service</th><th>Category</th>
+          <th class="num">Qty</th><th class="num">Amount</th>
+        </tr></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------
+   DEMO dashboard: embedded sample data, canvas charts (no libraries,
+   no CDN), filters and CSV export. Production version connects to the
+   client's Excel/CSV, Google Sheet or database.
+------------------------------------------------------------------- */
+
+// Deterministic sample data (seeded, so the demo looks the same every load)
+var SERVICES = [
+  { name: "Teeth Cleaning",       category: "Preventive",  price: 40 },
+  { name: "X-Ray",                category: "Preventive",  price: 15 },
+  { name: "Whitening Session",    category: "Cosmetic",    price: 90 },
+  { name: "Braces Consultation",  category: "Orthodontics", price: 25 },
+  { name: "Root Canal",           category: "Treatment",   price: 180 },
+  { name: "Crown",                category: "Treatment",   price: 150 },
+  { name: "Filling",              category: "Treatment",   price: 70 }
+];
+var CUSTOMERS = ["Ayesha K.", "Bilal A.", "Sara M.", "Usman T.", "Fatima N.",
+                 "Hassan R.", "Maryam S.", "Ali Z.", "Noor F.", "Omar D."];
+
+var seed = 42;
+function rand() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
+
+var DATA = [];
+(function buildSampleData() {
+  var months = ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"];
+  months.forEach(function (month, mi) {
+    var ordersThisMonth = 14 + mi * 3; // gentle growth trend
+    for (var i = 0; i < ordersThisMonth; i++) {
+      var svc = SERVICES[Math.floor(rand() * SERVICES.length)];
+      var qty = rand() < 0.15 ? 2 : 1;
+      var day = 1 + Math.floor(rand() * 28);
+      DATA.push({
+        date: month + "-" + (day < 10 ? "0" + day : day),
+        month: month,
+        customer: CUSTOMERS[Math.floor(rand() * CUSTOMERS.length)] + " (sample)",
+        service: svc.name,
+        category: svc.category,
+        qty: qty,
+        amount: qty * svc.price
+      });
+    }
+  });
+  DATA.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+})();
+
+var monthFilter = document.getElementById("monthFilter");
+var categoryFilter = document.getElementById("categoryFilter");
+var searchInput = document.getElementById("searchInput");
+
+function uniqueSorted(values) {
+  var seen = {}, out = [];
+  values.forEach(function (v) { if (!seen[v]) { seen[v] = true; out.push(v); } });
+  return out.sort();
+}
+uniqueSorted(DATA.map(function (d) { return d.month; })).forEach(function (m) {
+  var o = document.createElement("option"); o.value = m; o.textContent = m;
+  monthFilter.appendChild(o);
+});
+uniqueSorted(DATA.map(function (d) { return d.category; })).forEach(function (c) {
+  var o = document.createElement("option"); o.value = c; o.textContent = c;
+  categoryFilter.appendChild(o);
+});
+
+function filtered() {
+  var m = monthFilter.value, c = categoryFilter.value;
+  var q = searchInput.value.trim().toLowerCase();
+  return DATA.filter(function (d) {
+    if (m && d.month !== m) return false;
+    if (c && d.category !== c) return false;
+    if (q && (d.service + " " + d.customer).toLowerCase().indexOf(q) === -1) return false;
+    return true;
+  });
+}
+
+function money(n) { return "$" + n.toLocaleString("en-US", { maximumFractionDigits: 0 }); }
+
+function sumBy(rows, key) {
+  var totals = {};
+  rows.forEach(function (r) { totals[r[key]] = (totals[r[key]] || 0) + r.amount; });
+  return totals;
+}
+
+function drawBarChart(canvas, totals, color) {
+  var ctx = canvas.getContext("2d");
+  var W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  var labels = Object.keys(totals).sort();
+  if (!labels.length) {
+    ctx.fillStyle = "#94a3b8"; ctx.font = "16px Arial";
+    ctx.fillText("No data for this filter", 20, 40);
+    return;
+  }
+  var max = Math.max.apply(null, labels.map(function (l) { return totals[l]; }));
+  var padL = 14, padB = 34, padT = 26;
+  var chartH = H - padB - padT;
+  var slot = (W - padL * 2) / labels.length;
+  var barW = Math.min(64, slot * 0.6);
+
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.beginPath(); ctx.moveTo(padL, H - padB); ctx.lineTo(W - padL, H - padB); ctx.stroke();
+
+  labels.forEach(function (label, i) {
+    var value = totals[label];
+    var h = max ? (value / max) * chartH : 0;
+    var x = padL + i * slot + (slot - barW) / 2;
+    var y = H - padB - h;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, barW, h);
+    ctx.fillStyle = "#0f172a"; ctx.font = "bold 13px Arial"; ctx.textAlign = "center";
+    ctx.fillText(money(value), x + barW / 2, y - 6);
+    ctx.fillStyle = "#64748b"; ctx.font = "12px Arial";
+    ctx.fillText(label, x + barW / 2, H - padB + 18);
+  });
+  ctx.textAlign = "left";
+}
+
+function render() {
+  var rows = filtered();
+  var revenue = rows.reduce(function (s, r) { return s + r.amount; }, 0);
+
+  document.getElementById("kpiRevenue").textContent = money(revenue);
+  document.getElementById("kpiOrders").textContent = rows.length;
+  document.getElementById("kpiAvg").textContent =
+    rows.length ? money(Math.round(revenue / rows.length)) : "$0";
+
+  var byService = sumBy(rows, "service");
+  var top = Object.keys(byService).sort(function (a, b) { return byService[b] - byService[a]; })[0];
+  document.getElementById("kpiTop").textContent = top || "—";
+
+  drawBarChart(document.getElementById("monthChart"), sumBy(rows, "month"), "#0f766e");
+  drawBarChart(document.getElementById("categoryChart"), sumBy(rows, "category"), "#2563eb");
+
+  document.getElementById("rowCount").textContent = "(" + rows.length + " shown)";
+  var tbody = document.getElementById("tableBody");
+  tbody.innerHTML = "";
+  rows.slice(-50).reverse().forEach(function (r) {
+    var tr = document.createElement("tr");
+    [r.date, r.customer, r.service, r.category].forEach(function (v) {
+      var td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    });
+    var qty = document.createElement("td"); qty.className = "num"; qty.textContent = r.qty;
+    var amt = document.createElement("td"); amt.className = "num"; amt.textContent = money(r.amount);
+    tr.appendChild(qty); tr.appendChild(amt);
+    tbody.appendChild(tr);
+  });
+}
+
+[monthFilter, categoryFilter].forEach(function (el) {
+  el.addEventListener("change", render);
+});
+searchInput.addEventListener("input", render);
+
+document.getElementById("exportBtn").addEventListener("click", function () {
+  var rows = filtered();
+  var lines = [["date", "customer", "service", "category", "qty", "amount"]];
+  rows.forEach(function (r) {
+    lines.push([r.date, r.customer, r.service, r.category, r.qty, r.amount]);
+  });
+  var csv = lines.map(function (r) {
+    return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(",");
+  }).join("\n");
+  var blob = new Blob([csv], { type: "text/csv" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "demo_sales_export.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+render();
+</script>
+</body>
+</html>
